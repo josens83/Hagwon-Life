@@ -3,6 +3,7 @@ import type {
   Student,
   Instructor,
   LectureContent,
+  ContentInProgress,
   MarketingCampaign,
   GameEvent,
   PreparationLevel,
@@ -11,8 +12,10 @@ import type {
   GameSettings,
   PlayerStats,
   GameLogEntry,
+  ContentType,
+  Subject,
 } from '../types/game';
-import { STAGES, PREPARATION_LEVELS, GAME_BALANCE } from '../data/constants';
+import { STAGES, PREPARATION_LEVELS, GAME_BALANCE, CONTENT_TYPES } from '../data/constants';
 
 // 액션 타입 정의
 export type GameAction =
@@ -39,6 +42,10 @@ export type GameAction =
   | { type: 'CREATE_CONTENT'; payload: LectureContent }
   | { type: 'UPDATE_CONTENT_PROGRESS'; payload: { id: string; progress: number } }
   | { type: 'SELL_CONTENT'; payload: { id: string; quantity: number } }
+  | { type: 'START_CONTENT_CREATION'; payload: { type: ContentType; subject: Subject } }
+  | { type: 'WORK_ON_CONTENT'; payload: { hours: number } }
+  | { type: 'COMPLETE_CONTENT' }
+  | { type: 'ADD_CONTENT_SALES'; payload: { amount: number } }
   // 마케팅 관련
   | { type: 'START_CAMPAIGN'; payload: MarketingCampaign }
   | { type: 'END_CAMPAIGN'; payload: string }
@@ -96,6 +103,8 @@ export function createInitialState(playerName: string): GameState {
     maxStudents: STAGES.privateTutor.maxStudents,
     instructors: [],
     contents: [],
+    contentInProgress: null,
+    totalContentSales: 0,
     currentPreparation: {
       timeInvested: 0,
       preparationQuality: 0,
@@ -317,6 +326,79 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             ? { ...c, totalSales: c.totalSales + action.payload.quantity }
             : c
         ),
+      };
+
+    case 'START_CONTENT_CREATION': {
+      if (state.contentInProgress) return state;
+
+      const contentTypeInfo = CONTENT_TYPES[action.payload.type];
+      const newContentInProgress: ContentInProgress = {
+        type: action.payload.type,
+        subject: action.payload.subject,
+        hoursWorked: 0,
+        totalHoursNeeded: contentTypeInfo.productionTime,
+        progress: 0,
+        quality: 50,
+        startTurn: state.turnNumber,
+      };
+
+      return {
+        ...state,
+        contentInProgress: newContentInProgress,
+        money: state.money - contentTypeInfo.productionCost,
+      };
+    }
+
+    case 'WORK_ON_CONTENT': {
+      if (!state.contentInProgress) return state;
+
+      const newHoursWorked = state.contentInProgress.hoursWorked + action.payload.hours;
+      const newProgress = Math.min(100, (newHoursWorked / state.contentInProgress.totalHoursNeeded) * 100);
+      const qualityBonus = (state.playerStats.teachingSkill / 100) * 20;
+
+      return {
+        ...state,
+        contentInProgress: {
+          ...state.contentInProgress,
+          hoursWorked: newHoursWorked,
+          progress: newProgress,
+          quality: Math.min(100, 50 + qualityBonus + (newProgress / 10)),
+        },
+      };
+    }
+
+    case 'COMPLETE_CONTENT': {
+      if (!state.contentInProgress || state.contentInProgress.progress < 100) return state;
+
+      const contentTypeInfo = CONTENT_TYPES[state.contentInProgress.type];
+      const newContent: LectureContent = {
+        id: `content_${Date.now()}`,
+        title: `${contentTypeInfo.name} - ${state.contentInProgress.subject}`,
+        subject: state.contentInProgress.subject,
+        targetGrades: ['middle1', 'middle2', 'middle3'],
+        type: state.contentInProgress.type,
+        quality: Math.round(state.contentInProgress.quality),
+        productionCost: contentTypeInfo.productionCost,
+        productionTime: contentTypeInfo.productionTime,
+        completionRate: 100,
+        salesEnabled: true,
+        salesPrice: contentTypeInfo.salesPrice,
+        totalSales: 0,
+        createdDate: state.currentDate,
+      };
+
+      return {
+        ...state,
+        contentInProgress: null,
+        contents: [...state.contents, newContent],
+      };
+    }
+
+    case 'ADD_CONTENT_SALES':
+      return {
+        ...state,
+        totalContentSales: state.totalContentSales + action.payload.amount,
+        money: state.money + action.payload.amount,
       };
 
     // 마케팅 관련

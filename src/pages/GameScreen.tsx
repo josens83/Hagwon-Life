@@ -36,8 +36,8 @@ import {
   generateRandomStudent,
   generateId,
 } from '../utils/helpers';
-import { STAGES, PREPARATION_LEVELS, SUBJECTS, GAME_BALANCE } from '../data/constants';
-import type { Student, PreparationLevel, GameLogEntry } from '../types/game';
+import { STAGES, PREPARATION_LEVELS, SUBJECTS, GAME_BALANCE, CONTENT_TYPES } from '../data/constants';
+import type { Student, PreparationLevel, GameLogEntry, ContentType, Subject } from '../types/game';
 
 type TabType = 'dashboard' | 'prep' | 'content' | 'students' | 'finance';
 
@@ -45,6 +45,7 @@ export function GameScreen() {
   const { state, dispatch } = useGame();
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [showRecruitModal, setShowRecruitModal] = useState(false);
+  const [showContentModal, setShowContentModal] = useState(false);
   const [availableStudents, setAvailableStudents] = useState<Omit<Student, 'id'>[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
@@ -145,6 +146,31 @@ export function GameScreen() {
       type: 'ADD_LOG',
       payload: { type: 'info', message: `수업 준비: ${levelInfo.name} (+${levelInfo.qualityBonus}% 품질)` },
     });
+  };
+
+  // 콘텐츠 제작 시작
+  const handleStartContent = (contentType: ContentType) => {
+    const subjectKeys = Object.keys(SUBJECTS) as Subject[];
+    const randomSubject = subjectKeys[Math.floor(Math.random() * subjectKeys.length)];
+    const contentInfo = CONTENT_TYPES[contentType];
+
+    if (state.money < contentInfo.productionCost) {
+      dispatch({
+        type: 'ADD_LOG',
+        payload: { type: 'warning', message: `제작 비용이 부족합니다! (${formatMoney(contentInfo.productionCost)}원 필요)` },
+      });
+      return;
+    }
+
+    dispatch({
+      type: 'START_CONTENT_CREATION',
+      payload: { type: contentType, subject: randomSubject },
+    });
+    dispatch({
+      type: 'ADD_LOG',
+      payload: { type: 'info', message: `${contentInfo.name} 제작을 시작합니다! (-${formatMoney(contentInfo.productionCost)}원)` },
+    });
+    setShowContentModal(false);
   };
 
   // 로그 아이콘 가져오기
@@ -502,18 +528,52 @@ export function GameScreen() {
             {/* 콘텐츠 탭 */}
             {activeTab === 'content' && (
               <Card>
-                <CardHeader>
+                <CardHeader className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <FileText className="w-5 h-5 text-gray-600" />
                     <h2 className="text-lg font-bold text-gray-800">강의 콘텐츠</h2>
                   </div>
+                  <Button
+                    size="sm"
+                    onClick={() => setShowContentModal(true)}
+                    disabled={!!state.contentInProgress}
+                  >
+                    + 제작하기
+                  </Button>
                 </CardHeader>
                 <CardBody>
+                  <p className="text-gray-600 mb-4">
+                    강의 콘텐츠를 제작하면 수업 효과가 올라가고, 판매 수익도 얻을 수 있습니다.
+                  </p>
+
+                  {/* 제작 중인 콘텐츠 */}
+                  {state.contentInProgress && (
+                    <div className="bg-indigo-50 rounded-lg p-4 mb-4 border border-indigo-200">
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="font-semibold flex items-center gap-2 text-indigo-800">
+                          <span className="text-2xl">{CONTENT_TYPES[state.contentInProgress.type].emoji}</span>
+                          {CONTENT_TYPES[state.contentInProgress.type].name}
+                        </h3>
+                        <span className="text-indigo-600 text-sm font-medium">제작 중</span>
+                      </div>
+                      <p className="text-sm text-gray-600 mb-2">
+                        {SUBJECTS[state.contentInProgress.subject].emoji} {SUBJECTS[state.contentInProgress.subject].name} ·
+                        예상 품질: {Math.round(state.contentInProgress.quality)}점
+                      </p>
+                      <ProgressBar value={state.contentInProgress.progress} color="bg-indigo-500" />
+                      <p className="text-right text-sm text-gray-500 mt-1">
+                        {Math.round(state.contentInProgress.progress)}% 완료
+                        ({state.contentInProgress.hoursWorked}/{state.contentInProgress.totalHoursNeeded}시간)
+                      </p>
+                    </div>
+                  )}
+
+                  {/* 완성된 콘텐츠 목록 */}
+                  <h3 className="font-semibold mb-3 text-gray-700">완성된 콘텐츠</h3>
                   {state.contents.length === 0 ? (
                     <div className="text-center py-8 text-gray-500">
                       <FileText className="w-12 h-12 mx-auto mb-2 text-gray-300" />
-                      <p>아직 제작한 콘텐츠가 없습니다.</p>
-                      <p className="text-sm">학원 단계에서 콘텐츠 제작이 가능합니다.</p>
+                      <p>아직 완성된 콘텐츠가 없습니다.</p>
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -522,12 +582,35 @@ export function GameScreen() {
                           key={content.id}
                           className="p-4 bg-gray-50 rounded-lg border border-gray-200"
                         >
-                          <div className="font-medium text-gray-800">{content.title}</div>
-                          <div className="text-sm text-gray-500">
-                            품질: {content.quality}% | 판매: {content.totalSales}개
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-3">
+                              <span className="text-2xl">{CONTENT_TYPES[content.type].emoji}</span>
+                              <div>
+                                <p className="font-semibold text-gray-800">{CONTENT_TYPES[content.type].name}</p>
+                                <p className="text-sm text-gray-500">
+                                  {SUBJECTS[content.subject].emoji} {SUBJECTS[content.subject].name}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-green-600 font-bold">+{CONTENT_TYPES[content.type].qualityBonus}% 효과</p>
+                              <p className="text-sm text-gray-500">품질 {content.quality}점</p>
+                            </div>
+                          </div>
+                          <div className="flex justify-between text-sm">
+                            <span className="text-gray-500">판매가: {formatMoney(content.salesPrice)}원</span>
+                            <span className="text-yellow-600">누적 판매: {content.totalSales}건</span>
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {/* 콘텐츠 수익 요약 */}
+                  {state.totalContentSales > 0 && (
+                    <div className="mt-4 p-4 bg-green-50 rounded-lg border border-green-200">
+                      <p className="text-green-600 text-sm">총 콘텐츠 판매 수익</p>
+                      <p className="text-2xl font-bold text-green-600">{formatMoney(state.totalContentSales)}원</p>
                     </div>
                   )}
                 </CardBody>
@@ -941,6 +1024,90 @@ export function GameScreen() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* 콘텐츠 제작 모달 */}
+      <Modal
+        isOpen={showContentModal}
+        onClose={() => setShowContentModal(false)}
+        title="📚 콘텐츠 제작"
+        size="lg"
+      >
+        <div className="space-y-4">
+          <p className="text-gray-600 text-sm">
+            제작할 콘텐츠 종류를 선택하세요. 콘텐츠는 학생 교육에 사용하거나 판매할 수 있습니다.
+          </p>
+
+          {state.contentInProgress && (
+            <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+              <div className="flex items-center gap-2 text-yellow-700">
+                <AlertTriangle className="w-5 h-5" />
+                <span className="font-medium">현재 제작 중인 콘텐츠가 있습니다.</span>
+              </div>
+              <p className="text-sm text-yellow-600 mt-1">
+                진행 중인 콘텐츠를 완료한 후 새로운 콘텐츠를 제작할 수 있습니다.
+              </p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3">
+            {(Object.keys(CONTENT_TYPES) as ContentType[]).map((type) => {
+              const info = CONTENT_TYPES[type];
+              const canAfford = state.money >= info.productionCost;
+              const hasTimeAvailable = state.weeklyTimeUsed + info.productionTime <= state.weeklyTimeAvailable;
+              const isDisabled = !canAfford || !hasTimeAvailable || !!state.contentInProgress;
+
+              return (
+                <button
+                  key={type}
+                  onClick={() => {
+                    handleStartContent(type);
+                    setShowContentModal(false);
+                  }}
+                  disabled={isDisabled}
+                  className={`p-4 text-left rounded-xl border-2 transition-all ${
+                    isDisabled
+                      ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
+                      : 'bg-white border-gray-200 hover:border-primary-400 hover:bg-primary-50'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-2xl">{info.emoji}</span>
+                        <span className="font-bold text-gray-800">{info.name}</span>
+                      </div>
+                      <p className="text-sm text-gray-500 mb-2">교육 콘텐츠 제작</p>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <span className={`px-2 py-1 rounded ${canAfford ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                          💰 {formatMoney(info.productionCost)}
+                        </span>
+                        <span className={`px-2 py-1 rounded ${hasTimeAvailable ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>
+                          ⏱️ {info.productionTime}시간
+                        </span>
+                        <span className="px-2 py-1 rounded bg-purple-100 text-purple-700">
+                          ⭐ 품질 +{info.qualityBonus}
+                        </span>
+                        <span className="px-2 py-1 rounded bg-yellow-100 text-yellow-700">
+                          💵 판매가 {formatMoney(info.salesPrice)}
+                        </span>
+                      </div>
+                    </div>
+                    {!isDisabled && (
+                      <ChevronRight className="w-5 h-5 text-gray-400" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-end mt-4">
+            <Button variant="secondary" onClick={() => setShowContentModal(false)}>
+              닫기
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

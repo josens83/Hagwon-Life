@@ -68,6 +68,17 @@ export interface LectureContent {
   createdDate: GameDate;
 }
 
+// 제작 중인 콘텐츠
+export interface ContentInProgress {
+  type: ContentType;
+  subject: Subject;
+  hoursWorked: number;         // 투자한 시간
+  totalHoursNeeded: number;    // 필요한 총 시간
+  progress: number;            // 진행률 (0-100)
+  quality: number;             // 예상 품질
+  startTurn: number;           // 시작한 턴
+}
+
 // 수업 준비 레벨
 export type PreparationLevel = 'none' | 'basic' | 'thorough' | 'perfect';
 
@@ -280,6 +291,8 @@ export interface GameState {
 
   // 콘텐츠
   contents: LectureContent[];
+  contentInProgress: ContentInProgress | null;
+  totalContentSales: number;
   currentPreparation: LessonPreparation;
   weeklyTimeAvailable: number;
   weeklyTimeUsed: number;
