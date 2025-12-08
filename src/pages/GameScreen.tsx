@@ -1,43 +1,89 @@
-import { useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useGame } from '../store/GameContext';
-import { TopBar } from '../components/game/TopBar';
-import { StudentList } from '../components/game/StudentList';
-import { FinancePanel } from '../components/game/FinancePanel';
-import { MarketingPanel } from '../components/game/MarketingPanel';
-import { StageProgress } from '../components/game/StageProgress';
+import {
+  Users,
+  DollarSign,
+  TrendingUp,
+  Star,
+  BookOpen,
+  FileText,
+  Megaphone,
+  ChevronRight,
+  AlertTriangle,
+  CheckCircle,
+  Info,
+  Clock,
+  Target,
+  Brain,
+  Heart,
+  Zap,
+  Award,
+  Play,
+  Pause,
+} from 'lucide-react';
+import { Card, CardHeader, CardBody } from '../components/common/Card';
+import { Button } from '../components/common/Button';
+import { Modal } from '../components/common/Modal';
+import { ProgressBar } from '../components/common/ProgressBar';
 import { EventModal } from '../components/game/EventModal';
 import { selectRandomEvent } from '../data/events';
-import { GAME_BALANCE } from '../data/constants';
+import {
+  formatMoney,
+  formatDate,
+  getGradeDisplay,
+  getScoreChangeColor,
+  getSatisfactionStars,
+  generateRandomStudent,
+  generateId,
+} from '../utils/helpers';
+import { STAGES, PREPARATION_LEVELS, SUBJECTS, GAME_BALANCE } from '../data/constants';
+import type { Student, PreparationLevel, GameLogEntry } from '../types/game';
+
+type TabType = 'dashboard' | 'prep' | 'content' | 'students' | 'finance';
 
 export function GameScreen() {
   const { state, dispatch } = useGame();
+  const [activeTab, setActiveTab] = useState<TabType>('dashboard');
+  const [showRecruitModal, setShowRecruitModal] = useState(false);
+  const [availableStudents, setAvailableStudents] = useState<Omit<Student, 'id'>[]>([]);
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
-  // 랜덤 이벤트 체크 (매 턴마다)
+  const stageInfo = STAGES[state.stage];
+
+  // 랜덤 이벤트 체크
   const checkRandomEvent = useCallback(() => {
     if (state.currentEvent || state.isPaused) return;
 
     const event = selectRandomEvent(state.stage, state.eventHistory);
     if (event) {
       dispatch({ type: 'TRIGGER_EVENT', payload: event });
+      dispatch({
+        type: 'ADD_LOG',
+        payload: { type: 'event', message: `이벤트 발생: ${event.title}` },
+      });
     }
   }, [state.stage, state.eventHistory, state.currentEvent, state.isPaused, dispatch]);
 
   // 게임 오버 체크
   const checkGameOver = useCallback(() => {
-    // 파산 체크
     if (state.money <= GAME_BALANCE.BANKRUPTCY_THRESHOLD) {
-      alert('💔 파산! 자금이 바닥났습니다...');
+      dispatch({
+        type: 'ADD_LOG',
+        payload: { type: 'warning', message: '파산 위기! 자금이 바닥났습니다.' },
+      });
       return true;
     }
 
-    // 번아웃 체크
     if (state.stress >= GAME_BALANCE.BURNOUT_THRESHOLD) {
-      alert('😵 번아웃! 스트레스가 한계에 도달했습니다...');
+      dispatch({
+        type: 'ADD_LOG',
+        payload: { type: 'warning', message: '번아웃! 스트레스가 한계에 도달했습니다.' },
+      });
       return true;
     }
 
     return false;
-  }, [state.money, state.stress]);
+  }, [state.money, state.stress, dispatch]);
 
   // 턴 변경 시 이벤트 체크
   useEffect(() => {
@@ -47,28 +93,855 @@ export function GameScreen() {
     }
   }, [state.turnNumber, checkRandomEvent, checkGameOver]);
 
-  return (
-    <div className="min-h-screen bg-gray-100">
-      <TopBar />
+  // 다음 주 진행
+  const handleAdvanceWeek = () => {
+    dispatch({ type: 'ADVANCE_WEEK' });
+    dispatch({
+      type: 'ADD_LOG',
+      payload: { type: 'info', message: '새로운 주가 시작되었습니다.' },
+    });
 
-      <main className="max-w-7xl mx-auto px-4 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* 왼쪽: 학생 관리 */}
-          <div className="lg:col-span-2 space-y-6">
-            <StudentList />
+    // 학생 성적 변화 로그
+    state.students.forEach((student) => {
+      if (student.lastScoreChange !== 0) {
+        dispatch({
+          type: 'ADD_LOG',
+          payload: {
+            type: student.lastScoreChange > 0 ? 'success' : 'warning',
+            message: `${student.name} 성적 ${student.lastScoreChange > 0 ? '+' : ''}${student.lastScoreChange}점`,
+          },
+        });
+      }
+    });
+  };
+
+  // 학생 모집
+  const handleRecruit = () => {
+    const candidates = Array.from({ length: 3 }, () =>
+      generateRandomStudent(state.currentDate)
+    );
+    setAvailableStudents(candidates);
+    setShowRecruitModal(true);
+  };
+
+  const handleAddStudent = (studentData: Omit<Student, 'id'>) => {
+    const newStudent: Student = {
+      ...studentData,
+      id: generateId(),
+    };
+    dispatch({ type: 'ADD_STUDENT', payload: newStudent });
+    dispatch({
+      type: 'ADD_LOG',
+      payload: { type: 'success', message: `${newStudent.name} 학생이 등록했습니다!` },
+    });
+    setShowRecruitModal(false);
+  };
+
+  // 수업 준비 레벨 설정
+  const handleSetPreparationLevel = (level: PreparationLevel) => {
+    dispatch({ type: 'SET_PREPARATION_LEVEL', payload: level });
+    const levelInfo = PREPARATION_LEVELS[level];
+    dispatch({
+      type: 'ADD_LOG',
+      payload: { type: 'info', message: `수업 준비: ${levelInfo.name} (+${levelInfo.qualityBonus}% 품질)` },
+    });
+  };
+
+  // 로그 아이콘 가져오기
+  const getLogIcon = (type: GameLogEntry['type']) => {
+    switch (type) {
+      case 'success':
+        return <CheckCircle className="w-4 h-4 text-green-500" />;
+      case 'warning':
+        return <AlertTriangle className="w-4 h-4 text-yellow-500" />;
+      case 'event':
+        return <Star className="w-4 h-4 text-purple-500" />;
+      case 'money':
+        return <DollarSign className="w-4 h-4 text-blue-500" />;
+      default:
+        return <Info className="w-4 h-4 text-gray-500" />;
+    }
+  };
+
+  // 탭 메뉴
+  const tabs = [
+    { id: 'dashboard' as TabType, label: '대시보드', icon: TrendingUp },
+    { id: 'prep' as TabType, label: '수업준비', icon: BookOpen },
+    { id: 'content' as TabType, label: '콘텐츠', icon: FileText },
+    { id: 'students' as TabType, label: '학생관리', icon: Users },
+    { id: 'finance' as TabType, label: '재정', icon: DollarSign },
+  ];
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
+      {/* 상단 헤더 */}
+      <header className="bg-white/80 backdrop-blur-sm shadow-sm px-4 py-3 sticky top-0 z-40 border-b border-gray-200">
+        <div className="max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-3">
+          {/* 날짜 및 턴 */}
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <Clock className="w-5 h-5 text-primary-600" />
+              <span className="text-lg font-bold text-primary-600">
+                {formatDate(state.currentDate)}
+              </span>
+            </div>
+            <div className="text-sm text-gray-500 bg-gray-100 px-2 py-1 rounded">
+              Turn {state.turnNumber}
+            </div>
           </div>
 
-          {/* 오른쪽: 사이드바 */}
+          {/* 핵심 지표 */}
+          <div className="flex items-center gap-4">
+            {/* 자금 */}
+            <div className="flex items-center gap-2 bg-green-50 px-3 py-1.5 rounded-lg">
+              <DollarSign className="w-5 h-5 text-green-600" />
+              <span className={`font-bold ${state.money >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                {formatMoney(state.money)}
+              </span>
+            </div>
+
+            {/* 학생 */}
+            <div className="flex items-center gap-2 bg-blue-50 px-3 py-1.5 rounded-lg">
+              <Users className="w-5 h-5 text-blue-600" />
+              <span className="font-bold text-blue-700">
+                {state.students.length}/{state.maxStudents}
+              </span>
+            </div>
+
+            {/* 평판 */}
+            <div className="flex items-center gap-2 bg-yellow-50 px-3 py-1.5 rounded-lg">
+              <Star className="w-5 h-5 text-yellow-600" />
+              <span className="font-bold text-yellow-700">{state.reputation}</span>
+            </div>
+
+            {/* 스트레스 */}
+            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg ${
+              state.stress >= 80 ? 'bg-red-50' : state.stress >= 50 ? 'bg-orange-50' : 'bg-gray-50'
+            }`}>
+              <Heart className={`w-5 h-5 ${
+                state.stress >= 80 ? 'text-red-600' : state.stress >= 50 ? 'text-orange-600' : 'text-gray-600'
+              }`} />
+              <span className={`font-bold ${
+                state.stress >= 80 ? 'text-red-700' : state.stress >= 50 ? 'text-orange-700' : 'text-gray-700'
+              }`}>
+                {state.stress}%
+              </span>
+            </div>
+
+            {/* 스테이지 */}
+            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-primary-50 rounded-lg">
+              <Award className="w-5 h-5 text-primary-600" />
+              <span className="font-medium text-primary-700">{stageInfo.name}</span>
+            </div>
+          </div>
+
+          {/* 게임 컨트롤 */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => state.isPaused ? dispatch({ type: 'RESUME_GAME' }) : dispatch({ type: 'PAUSE_GAME' })}
+              className={`p-2 rounded-lg transition-colors ${
+                state.isPaused ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-600'
+              } hover:bg-gray-200`}
+            >
+              {state.isPaused ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
+            </button>
+
+            <div className="flex items-center bg-gray-100 rounded-lg p-1">
+              {([1, 2, 3] as const).map((speed) => (
+                <button
+                  key={speed}
+                  onClick={() => dispatch({ type: 'SET_GAME_SPEED', payload: speed })}
+                  className={`px-2 py-1 text-sm rounded transition-colors ${
+                    state.gameSpeed === speed
+                      ? 'bg-white shadow text-primary-600 font-bold'
+                      : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  {speed}x
+                </button>
+              ))}
+            </div>
+
+            <Button
+              onClick={handleAdvanceWeek}
+              disabled={state.isPaused || !!state.currentEvent}
+              className="flex items-center gap-2"
+            >
+              다음 주
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* 탭 네비게이션 */}
+      <nav className="bg-white border-b border-gray-200 px-4">
+        <div className="max-w-7xl mx-auto flex gap-1">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-4 py-3 font-medium transition-colors border-b-2 ${
+                  activeTab === tab.id
+                    ? 'text-primary-600 border-primary-600 bg-primary-50/50'
+                    : 'text-gray-500 border-transparent hover:text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* 메인 콘텐츠 */}
+      <main className="max-w-7xl mx-auto px-4 py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* 왼쪽: 메인 콘텐츠 (2/3) */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* 대시보드 탭 */}
+            {activeTab === 'dashboard' && (
+              <>
+                {/* 빠른 통계 */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <Card className="!p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-green-100 rounded-lg">
+                        <DollarSign className="w-6 h-6 text-green-600" />
+                      </div>
+                      <div>
+                        <div className="text-sm text-gray-500">월 수입</div>
+                        <div className="font-bold text-green-600">+{formatMoney(state.monthlyIncome)}</div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  <Card className="!p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-red-100 rounded-lg">
+                        <TrendingUp className="w-6 h-6 text-red-600" />
+                      </div>
+                      <div>
+                        <div className="text-sm text-gray-500">월 지출</div>
+                        <div className="font-bold text-red-600">-{formatMoney(state.monthlyExpense)}</div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  <Card className="!p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-blue-100 rounded-lg">
+                        <Target className="w-6 h-6 text-blue-600" />
+                      </div>
+                      <div>
+                        <div className="text-sm text-gray-500">입소문</div>
+                        <div className="font-bold text-blue-600">{state.wordOfMouth}점</div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  <Card className="!p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-purple-100 rounded-lg">
+                        <Brain className="w-6 h-6 text-purple-600" />
+                      </div>
+                      <div>
+                        <div className="text-sm text-gray-500">교수 역량</div>
+                        <div className="font-bold text-purple-600">{state.playerStats.teachingSkill}%</div>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+
+                {/* 학생 목록 미리보기 */}
+                <Card>
+                  <CardHeader className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Users className="w-5 h-5 text-gray-600" />
+                      <h2 className="text-lg font-bold text-gray-800">
+                        내 학생
+                        <span className="ml-2 text-sm font-normal text-gray-500">
+                          ({state.students.length}/{state.maxStudents})
+                        </span>
+                      </h2>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={handleRecruit}
+                      disabled={state.students.length >= state.maxStudents}
+                    >
+                      + 모집
+                    </Button>
+                  </CardHeader>
+                  <CardBody>
+                    {state.students.length === 0 ? (
+                      <div className="text-center py-8 text-gray-500">
+                        <Users className="w-12 h-12 mx-auto mb-2 text-gray-300" />
+                        <p>아직 등록된 학생이 없습니다.</p>
+                        <p className="text-sm">학생을 모집해보세요!</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {state.students.slice(0, 5).map((student) => (
+                          <div
+                            key={student.id}
+                            onClick={() => setSelectedStudent(student)}
+                            className="p-4 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer transition-colors border border-gray-200"
+                          >
+                            <div className="flex items-start justify-between mb-2">
+                              <div>
+                                <div className="font-semibold text-gray-800 flex items-center gap-2">
+                                  <Users className="w-4 h-4 text-gray-500" />
+                                  {student.name}
+                                </div>
+                                <div className="text-sm text-gray-500">
+                                  {getGradeDisplay(student.grade)} / {SUBJECTS[student.subject].emoji} {SUBJECTS[student.subject].name}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-sm text-gray-500">성적</div>
+                                <div className="flex items-center gap-1">
+                                  <span className="font-bold">{student.currentScore}</span>
+                                  {student.lastScoreChange !== 0 && (
+                                    <span className={`text-sm ${getScoreChangeColor(student.lastScoreChange)}`}>
+                                      ({student.lastScoreChange > 0 ? '+' : ''}{student.lastScoreChange})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <ProgressBar value={student.currentScore} size="sm" className="mb-2" />
+                            <div className="flex items-center justify-between text-xs text-gray-500">
+                              <span>학부모 만족도: {getSatisfactionStars(student.parentSatisfaction)}</span>
+                              {student.dropoutRisk >= 50 && (
+                                <span className="text-red-500 font-medium flex items-center gap-1">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  이탈 위험
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        {state.students.length > 5 && (
+                          <button
+                            onClick={() => setActiveTab('students')}
+                            className="w-full py-2 text-sm text-primary-600 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
+                          >
+                            전체 학생 보기 ({state.students.length}명)
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+              </>
+            )}
+
+            {/* 수업 준비 탭 */}
+            {activeTab === 'prep' && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-gray-600" />
+                    <h2 className="text-lg font-bold text-gray-800">수업 준비</h2>
+                  </div>
+                </CardHeader>
+                <CardBody>
+                  <div className="mb-6">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-sm font-medium text-gray-600">현재 준비 품질</span>
+                      <span className="text-lg font-bold text-primary-600">
+                        {state.currentPreparation.preparationQuality}%
+                      </span>
+                    </div>
+                    <ProgressBar value={state.currentPreparation.preparationQuality} color="bg-primary-500" />
+                  </div>
+
+                  <div className="space-y-3">
+                    {(Object.entries(PREPARATION_LEVELS) as [PreparationLevel, typeof PREPARATION_LEVELS[PreparationLevel]][]).map(
+                      ([level, info]) => (
+                        <div
+                          key={level}
+                          className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                            state.currentPreparation.level === level
+                              ? 'border-primary-400 bg-primary-50'
+                              : 'border-gray-200 hover:border-primary-300'
+                          }`}
+                          onClick={() => handleSetPreparationLevel(level)}
+                        >
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-2">
+                              <Zap className={`w-5 h-5 ${
+                                state.currentPreparation.level === level ? 'text-primary-600' : 'text-gray-400'
+                              }`} />
+                              <span className="font-bold text-gray-800">{info.name}</span>
+                              {state.currentPreparation.level === level && (
+                                <span className="px-2 py-0.5 bg-primary-100 text-primary-700 text-xs rounded-full">
+                                  선택됨
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-sm text-green-600 font-medium">
+                              +{info.qualityBonus}% 품질
+                            </span>
+                          </div>
+                          <div className="text-sm text-gray-500">
+                            소요 시간: {info.timeRequired}시간 | 비용: {formatMoney(info.cost)}
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                </CardBody>
+              </Card>
+            )}
+
+            {/* 콘텐츠 탭 */}
+            {activeTab === 'content' && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-gray-600" />
+                    <h2 className="text-lg font-bold text-gray-800">강의 콘텐츠</h2>
+                  </div>
+                </CardHeader>
+                <CardBody>
+                  {state.contents.length === 0 ? (
+                    <div className="text-center py-8 text-gray-500">
+                      <FileText className="w-12 h-12 mx-auto mb-2 text-gray-300" />
+                      <p>아직 제작한 콘텐츠가 없습니다.</p>
+                      <p className="text-sm">학원 단계에서 콘텐츠 제작이 가능합니다.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {state.contents.map((content) => (
+                        <div
+                          key={content.id}
+                          className="p-4 bg-gray-50 rounded-lg border border-gray-200"
+                        >
+                          <div className="font-medium text-gray-800">{content.title}</div>
+                          <div className="text-sm text-gray-500">
+                            품질: {content.quality}% | 판매: {content.totalSales}개
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            )}
+
+            {/* 학생 관리 탭 */}
+            {activeTab === 'students' && (
+              <Card>
+                <CardHeader className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-gray-600" />
+                    <h2 className="text-lg font-bold text-gray-800">
+                      학생 관리
+                      <span className="ml-2 text-sm font-normal text-gray-500">
+                        ({state.students.length}/{state.maxStudents})
+                      </span>
+                    </h2>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={handleRecruit}
+                    disabled={state.students.length >= state.maxStudents}
+                  >
+                    + 모집
+                  </Button>
+                </CardHeader>
+                <CardBody className="max-h-[600px] overflow-y-auto">
+                  {state.students.length === 0 ? (
+                    <div className="text-center py-8 text-gray-500">
+                      <Users className="w-12 h-12 mx-auto mb-2 text-gray-300" />
+                      <p>아직 등록된 학생이 없습니다.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {state.students.map((student) => (
+                        <div
+                          key={student.id}
+                          onClick={() => setSelectedStudent(student)}
+                          className="p-4 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer transition-colors border border-gray-200"
+                        >
+                          <div className="flex items-start justify-between mb-2">
+                            <div>
+                              <div className="font-semibold text-gray-800">{student.name}</div>
+                              <div className="text-sm text-gray-500">
+                                {getGradeDisplay(student.grade)} / {SUBJECTS[student.subject].emoji} {SUBJECTS[student.subject].name}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="font-bold text-lg">{student.currentScore}점</div>
+                              {student.lastScoreChange !== 0 && (
+                                <span className={`text-sm ${getScoreChangeColor(student.lastScoreChange)}`}>
+                                  {student.lastScoreChange > 0 ? '+' : ''}{student.lastScoreChange}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <ProgressBar value={student.currentScore} size="sm" className="mb-2" />
+                          <div className="grid grid-cols-3 gap-2 text-xs text-gray-500">
+                            <span>잠재력: {student.potential}%</span>
+                            <span>태도: {student.attitude}%</span>
+                            <span>수강료: {formatMoney(student.tuitionAmount)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            )}
+
+            {/* 재정 탭 */}
+            {activeTab === 'finance' && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <DollarSign className="w-5 h-5 text-gray-600" />
+                    <h2 className="text-lg font-bold text-gray-800">재정 현황</h2>
+                  </div>
+                </CardHeader>
+                <CardBody>
+                  {/* 현재 자금 */}
+                  <div className="mb-6 p-4 bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border border-green-200">
+                    <div className="text-sm text-green-600 mb-1">보유 자금</div>
+                    <div className={`text-3xl font-bold ${state.money >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                      {formatMoney(state.money)}
+                    </div>
+                  </div>
+
+                  {/* 월간 현황 */}
+                  <div className="grid grid-cols-2 gap-4 mb-6">
+                    <div className="p-4 bg-gray-50 rounded-lg">
+                      <div className="text-sm text-gray-500">월 수입</div>
+                      <div className="text-xl font-bold text-green-600">
+                        +{formatMoney(state.monthlyIncome)}
+                      </div>
+                    </div>
+                    <div className="p-4 bg-gray-50 rounded-lg">
+                      <div className="text-sm text-gray-500">월 지출</div>
+                      <div className="text-xl font-bold text-red-600">
+                        -{formatMoney(state.monthlyExpense)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 순이익 */}
+                  <div className="p-4 bg-gray-100 rounded-lg mb-6">
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600">월간 순이익</span>
+                      <span className={`text-xl font-bold ${
+                        state.monthlyIncome - state.monthlyExpense >= 0 ? 'text-blue-600' : 'text-red-600'
+                      }`}>
+                        {state.monthlyIncome - state.monthlyExpense >= 0 ? '+' : ''}
+                        {formatMoney(state.monthlyIncome - state.monthlyExpense)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 최근 거래 */}
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-600 mb-3">최근 거래</h3>
+                    {state.financialHistory.length === 0 ? (
+                      <div className="text-center py-4 text-gray-400">
+                        거래 내역이 없습니다.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {[...state.financialHistory].reverse().slice(0, 5).map((record, index) => (
+                          <div
+                            key={index}
+                            className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
+                          >
+                            <div>
+                              <div className="font-medium text-gray-800">{record.description}</div>
+                              <div className="text-xs text-gray-500">{record.category}</div>
+                            </div>
+                            <div className={`font-bold ${record.type === 'income' ? 'text-green-600' : 'text-red-600'}`}>
+                              {record.type === 'income' ? '+' : '-'}{formatMoney(record.amount)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </CardBody>
+              </Card>
+            )}
+          </div>
+
+          {/* 오른쪽: 게임 로그 & 성장 단계 (1/3) */}
           <div className="space-y-6">
-            <FinancePanel />
-            <MarketingPanel />
-            <StageProgress />
+            {/* 성장 단계 */}
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-gray-600" />
+                  <h2 className="text-lg font-bold text-gray-800">성장 단계</h2>
+                </div>
+              </CardHeader>
+              <CardBody>
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 bg-primary-100 rounded-full flex items-center justify-center text-2xl">
+                    {state.stage === 'privateTutor' ? '📚' :
+                     state.stage === 'studyRoom' ? '🏠' :
+                     state.stage === 'academy' ? '🏫' : '🏢'}
+                  </div>
+                  <div>
+                    <div className="font-bold text-lg text-gray-800">{stageInfo.name}</div>
+                    <div className="text-sm text-gray-500">{stageInfo.description}</div>
+                  </div>
+                </div>
+
+                {/* 다음 단계 진행도 */}
+                {state.stage !== 'expansion' && (
+                  <div className="p-4 bg-gradient-to-r from-yellow-50 to-orange-50 rounded-xl border border-yellow-200">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="font-medium text-gray-700">다음 단계까지</span>
+                    </div>
+                    <ProgressBar
+                      value={Math.min(100, (state.money / STAGES[
+                        state.stage === 'privateTutor' ? 'studyRoom' :
+                        state.stage === 'studyRoom' ? 'academy' : 'expansion'
+                      ].requiredMoney) * 100)}
+                      color="bg-yellow-500"
+                      size="lg"
+                    />
+                    <div className="text-xs text-gray-500 mt-1 text-right">
+                      {formatMoney(state.money)} / {formatMoney(STAGES[
+                        state.stage === 'privateTutor' ? 'studyRoom' :
+                        state.stage === 'studyRoom' ? 'academy' : 'expansion'
+                      ].requiredMoney)}
+                    </div>
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+
+            {/* 게임 로그 */}
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-gray-600" />
+                  <h2 className="text-lg font-bold text-gray-800">활동 로그</h2>
+                </div>
+              </CardHeader>
+              <CardBody className="max-h-80 overflow-y-auto">
+                <div className="space-y-2">
+                  {[...state.gameLog].reverse().slice(0, 20).map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-start gap-2 p-2 bg-gray-50 rounded-lg text-sm"
+                    >
+                      {getLogIcon(log.type)}
+                      <div className="flex-1">
+                        <div className="text-gray-700">{log.message}</div>
+                        <div className="text-xs text-gray-400">Turn {log.turnNumber}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* 마케팅 */}
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Megaphone className="w-5 h-5 text-gray-600" />
+                  <h2 className="text-lg font-bold text-gray-800">마케팅</h2>
+                </div>
+              </CardHeader>
+              <CardBody>
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-sm font-medium text-gray-600">입소문 점수</span>
+                  <span className="text-lg font-bold text-primary-600">{state.wordOfMouth}점</span>
+                </div>
+                <ProgressBar value={state.wordOfMouth} color="bg-primary-500" />
+                <p className="text-xs text-gray-500 mt-2">
+                  입소문이 높을수록 학생 모집이 쉬워집니다.
+                </p>
+              </CardBody>
+            </Card>
           </div>
         </div>
       </main>
 
       {/* 이벤트 모달 */}
       <EventModal />
+
+      {/* 학생 모집 모달 */}
+      <Modal
+        isOpen={showRecruitModal}
+        onClose={() => setShowRecruitModal(false)}
+        title="학생 모집"
+        size="lg"
+      >
+        <div className="mb-4 text-gray-600">
+          상담 신청이 들어온 학생들입니다. 어떤 학생을 받으시겠습니까?
+        </div>
+        <div className="space-y-3">
+          {availableStudents.map((student, index) => (
+            <div
+              key={index}
+              className="p-4 bg-gray-50 rounded-lg border border-gray-200 hover:border-primary-300 transition-colors"
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div>
+                  <div className="font-semibold text-gray-800 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-gray-500" />
+                    {student.name}
+                  </div>
+                  <div className="text-sm text-gray-500">
+                    {getGradeDisplay(student.grade)} / {SUBJECTS[student.subject].emoji} {SUBJECTS[student.subject].name}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-bold text-primary-600">
+                    {formatMoney(student.tuitionAmount)}/월
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-sm mb-3">
+                <div>
+                  <span className="text-gray-500">현재 성적:</span>
+                  <span className="ml-1 font-medium">{student.currentScore}점</span>
+                </div>
+                <div>
+                  <span className="text-gray-500">잠재력:</span>
+                  <span className="ml-1 font-medium">{student.potential}%</span>
+                </div>
+                <div>
+                  <span className="text-gray-500">학습태도:</span>
+                  <span className="ml-1 font-medium">{student.attitude}%</span>
+                </div>
+              </div>
+
+              <Button
+                size="sm"
+                onClick={() => handleAddStudent(student)}
+                className="w-full"
+              >
+                등록하기
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 text-center">
+          <Button variant="ghost" onClick={handleRecruit}>
+            다른 학생 보기
+          </Button>
+        </div>
+      </Modal>
+
+      {/* 학생 상세 모달 */}
+      <Modal
+        isOpen={!!selectedStudent}
+        onClose={() => setSelectedStudent(null)}
+        title={selectedStudent ? `${selectedStudent.name} 상세 정보` : ''}
+        size="md"
+      >
+        {selectedStudent && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">학년</div>
+                <div className="font-bold">{getGradeDisplay(selectedStudent.grade)}</div>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">과목</div>
+                <div className="font-bold">
+                  {SUBJECTS[selectedStudent.subject].emoji} {SUBJECTS[selectedStudent.subject].name}
+                </div>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">현재 성적</div>
+                <div className="font-bold text-xl">{selectedStudent.currentScore}점</div>
+                <div className={`text-sm ${getScoreChangeColor(selectedStudent.lastScoreChange)}`}>
+                  {selectedStudent.lastScoreChange > 0 ? '▲' : selectedStudent.lastScoreChange < 0 ? '▼' : '−'} {Math.abs(selectedStudent.lastScoreChange)}
+                </div>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">수강료</div>
+                <div className="font-bold">{formatMoney(selectedStudent.tuitionAmount)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">잠재력</span>
+                  <span className="font-medium">{selectedStudent.potential}%</span>
+                </div>
+                <ProgressBar value={selectedStudent.potential} color="bg-purple-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">학습 태도</span>
+                  <span className="font-medium">{selectedStudent.attitude}%</span>
+                </div>
+                <ProgressBar value={selectedStudent.attitude} color="bg-blue-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">학부모 만족도</span>
+                  <span className="font-medium">{selectedStudent.parentSatisfaction}%</span>
+                </div>
+                <ProgressBar value={selectedStudent.parentSatisfaction} color="bg-yellow-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">이탈 위험도</span>
+                  <span className={`font-medium ${selectedStudent.dropoutRisk >= 50 ? 'text-red-500' : ''}`}>
+                    {selectedStudent.dropoutRisk}%
+                  </span>
+                </div>
+                <ProgressBar value={selectedStudent.dropoutRisk} color="bg-red-500" />
+              </div>
+            </div>
+
+            <div className="text-sm text-gray-500">
+              등록 기간: {selectedStudent.monthsEnrolled}개월
+            </div>
+
+            <div className="flex gap-2 mt-4">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  if (confirm('정말 이 학생을 내보내시겠습니까?')) {
+                    dispatch({ type: 'REMOVE_STUDENT', payload: selectedStudent.id });
+                    dispatch({
+                      type: 'ADD_LOG',
+                      payload: { type: 'warning', message: `${selectedStudent.name} 학생이 학원을 떠났습니다.` },
+                    });
+                    setSelectedStudent(null);
+                  }
+                }}
+                className="flex-1"
+              >
+                학생 내보내기
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelectedStudent(null)}
+                className="flex-1"
+              >
+                닫기
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

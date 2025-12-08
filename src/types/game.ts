@@ -301,11 +301,23 @@ export interface GameState {
   currentEvent: GameEvent | null;
   eventHistory: string[];      // 발생한 이벤트 ID
 
+  // 게임 로그
+  gameLog: GameLogEntry[];
+
   // 업적
   achievements: Achievement[];
 
   // 설정
   settings: GameSettings;
+}
+
+// 게임 로그 엔트리
+export interface GameLogEntry {
+  id: string;
+  turnNumber: number;
+  type: 'info' | 'success' | 'warning' | 'event' | 'money';
+  message: string;
+  timestamp: GameDate;
 }
 
 // 저장 데이터

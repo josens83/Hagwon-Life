@@ -10,6 +10,7 @@ import type {
   EventChoice,
   GameSettings,
   PlayerStats,
+  GameLogEntry,
 } from '../types/game';
 import { STAGES, PREPARATION_LEVELS, GAME_BALANCE } from '../data/constants';
 
@@ -53,7 +54,9 @@ export type GameAction =
   // 스테이지 관련
   | { type: 'UPGRADE_STAGE' }
   // 설정 관련
-  | { type: 'UPDATE_SETTINGS'; payload: Partial<GameSettings> };
+  | { type: 'UPDATE_SETTINGS'; payload: Partial<GameSettings> }
+  // 로그 관련
+  | { type: 'ADD_LOG'; payload: Omit<GameLogEntry, 'id' | 'turnNumber' | 'timestamp'> };
 
 // 초기 상태 생성 함수
 export function createInitialState(playerName: string): GameState {
@@ -111,6 +114,15 @@ export function createInitialState(playerName: string): GameState {
     marketShare: 0,
     currentEvent: null,
     eventHistory: [],
+    gameLog: [
+      {
+        id: 'log_0',
+        turnNumber: 0,
+        type: 'info',
+        message: '과외 강사로서의 새로운 시작입니다. 학생을 모집해보세요!',
+        timestamp: { year: 2024, month: 3, week: 1 },
+      },
+    ],
     achievements: [],
     settings: {
       soundEnabled: true,
@@ -434,6 +446,20 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         ...state,
         settings: { ...state.settings, ...action.payload },
       };
+
+    // 로그 관련
+    case 'ADD_LOG': {
+      const newLog: GameLogEntry = {
+        id: `log_${state.gameLog.length}_${Date.now()}`,
+        turnNumber: state.turnNumber,
+        timestamp: state.currentDate,
+        ...action.payload,
+      };
+      return {
+        ...state,
+        gameLog: [...state.gameLog, newLog].slice(-50), // 최대 50개만 유지
+      };
+    }
 
     default:
       return state;
