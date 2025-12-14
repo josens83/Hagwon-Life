@@ -1,4 +1,4 @@
-import type { Grade, Student, GameDate } from '../types/game';
+import type { Grade, Student, GameDate, Instructor, Subject } from '../types/game';
 import {
   KOREAN_SURNAMES,
   KOREAN_GIVEN_NAMES,
@@ -216,4 +216,48 @@ export function clamp(value: number, min: number, max: number): number {
 // 랜덤 범위 숫자
 export function randomBetween(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+// 랜덤 강사 생성
+export function generateRandomInstructor(): Omit<Instructor, 'id'> {
+  const allSubjects: Subject[] = ['korean', 'english', 'math', 'science', 'social', 'history'];
+
+  // 1-3개의 과목을 랜덤하게 선택
+  const numSubjects = randomBetween(1, 3);
+  const shuffled = [...allSubjects].sort(() => Math.random() - 0.5);
+  const subjects = shuffled.slice(0, numSubjects);
+
+  // 경력 (0-15년)
+  const experience = randomBetween(0, 15);
+
+  // 경력에 따른 기본 스탯 보정
+  const expBonus = experience * 2;
+
+  // 교수 역량 (경력 + 랜덤)
+  const teachingSkill = clamp(randomBetween(40, 70) + expBonus, 30, 95);
+
+  // 인기도
+  const popularity = clamp(randomBetween(30, 60) + Math.floor(expBonus / 2), 20, 90);
+
+  // 급여 계산 (경력과 스킬 기반)
+  const baseSalary = 2000000; // 기본 200만원
+  const experienceBonus = experience * 100000; // 경력당 10만원
+  const skillBonus = (teachingSkill - 50) * 20000; // 스킬 50 기준으로 ±
+  const salary = Math.round((baseSalary + experienceBonus + skillBonus) / 10000) * 10000;
+
+  // 담당 가능 학생수 (경력에 따라)
+  const studentCapacity = 5 + Math.floor(experience / 3);
+
+  return {
+    name: generateKoreanName(),
+    subjects,
+    experience,
+    teachingSkill,
+    popularity,
+    salary,
+    satisfaction: 70,
+    loyalty: 50 + randomBetween(0, 30),
+    studentCapacity,
+    assignedStudents: [],
+  };
 }

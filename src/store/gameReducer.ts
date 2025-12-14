@@ -661,17 +661,30 @@ function processMonthlyUpdates(state: GameState): GameState {
 }
 
 function calculateScoreChange(state: GameState, student: Student): number {
-  const { playerStats, currentPreparation } = state;
+  const { playerStats, currentPreparation, instructors } = state;
   const prepLevel = PREPARATION_LEVELS[currentPreparation.level];
 
+  // 담당 강사 찾기
+  const assignedInstructor = instructors.find(i => i.assignedStudents.includes(student.id));
+
+  // 교수 역량: 담당 강사가 있으면 강사 역량 사용, 없으면 플레이어 역량 사용
+  const teachingSkill = assignedInstructor
+    ? assignedInstructor.teachingSkill
+    : playerStats.teachingSkill;
+
   // 기본 공식
-  const teachingFactor = (playerStats.teachingSkill / 100) * 0.3;
+  const teachingFactor = (teachingSkill / 100) * 0.3;
   const attitudeFactor = (student.attitude / 100) * 0.3;
   const prepFactor = ((50 + prepLevel.qualityBonus) / 100) * 0.2;
   const potentialFactor = (student.potential / 100) * 0.1;
   const randomFactor = (Math.random() - 0.3) * 0.1; // 약간의 운
 
-  const baseChange = (teachingFactor + attitudeFactor + prepFactor + potentialFactor + randomFactor) * 10;
+  // 강사 인기도 보너스 (담당 강사가 있는 경우)
+  const popularityBonus = assignedInstructor
+    ? (assignedInstructor.popularity / 100) * 0.05
+    : 0;
+
+  const baseChange = (teachingFactor + attitudeFactor + prepFactor + potentialFactor + randomFactor + popularityBonus) * 10;
 
   // 범위 제한
   return Math.max(

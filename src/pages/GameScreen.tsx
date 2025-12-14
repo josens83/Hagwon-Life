@@ -20,6 +20,9 @@ import {
   Award,
   Play,
   Pause,
+  UserPlus,
+  Briefcase,
+  GraduationCap,
 } from 'lucide-react';
 import { Card, CardHeader, CardBody } from '../components/common/Card';
 import { Button } from '../components/common/Button';
@@ -34,20 +37,24 @@ import {
   getScoreChangeColor,
   getSatisfactionStars,
   generateRandomStudent,
+  generateRandomInstructor,
   generateId,
 } from '../utils/helpers';
 import { STAGES, PREPARATION_LEVELS, SUBJECTS, GAME_BALANCE, CONTENT_TYPES } from '../data/constants';
-import type { Student, PreparationLevel, GameLogEntry, ContentType, Subject } from '../types/game';
+import type { Student, PreparationLevel, GameLogEntry, ContentType, Subject, Instructor } from '../types/game';
 
-type TabType = 'dashboard' | 'prep' | 'content' | 'students' | 'finance';
+type TabType = 'dashboard' | 'prep' | 'content' | 'students' | 'instructor' | 'finance';
 
 export function GameScreen() {
   const { state, dispatch } = useGame();
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [showRecruitModal, setShowRecruitModal] = useState(false);
   const [showContentModal, setShowContentModal] = useState(false);
+  const [showInstructorModal, setShowInstructorModal] = useState(false);
   const [availableStudents, setAvailableStudents] = useState<Omit<Student, 'id'>[]>([]);
+  const [availableInstructors, setAvailableInstructors] = useState<Omit<Instructor, 'id'>[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [selectedInstructor, setSelectedInstructor] = useState<Instructor | null>(null);
 
   const stageInfo = STAGES[state.stage];
 
@@ -138,6 +145,39 @@ export function GameScreen() {
     setShowRecruitModal(false);
   };
 
+  // 강사 채용 검색
+  const handleSearchInstructors = () => {
+    const candidates = Array.from({ length: 3 }, () => generateRandomInstructor());
+    setAvailableInstructors(candidates);
+    setShowInstructorModal(true);
+  };
+
+  // 강사 채용
+  const handleHireInstructor = (instructorData: Omit<Instructor, 'id'>) => {
+    const newInstructor: Instructor = {
+      ...instructorData,
+      id: generateId(),
+    };
+    dispatch({ type: 'HIRE_INSTRUCTOR', payload: newInstructor });
+    dispatch({
+      type: 'ADD_LOG',
+      payload: { type: 'success', message: `${newInstructor.name} 강사를 채용했습니다!` },
+    });
+    setShowInstructorModal(false);
+  };
+
+  // 강사 해고
+  const handleFireInstructor = (instructor: Instructor) => {
+    if (confirm(`정말 ${instructor.name} 강사를 해고하시겠습니까?`)) {
+      dispatch({ type: 'FIRE_INSTRUCTOR', payload: instructor.id });
+      dispatch({
+        type: 'ADD_LOG',
+        payload: { type: 'warning', message: `${instructor.name} 강사가 학원을 떠났습니다.` },
+      });
+      setSelectedInstructor(null);
+    }
+  };
+
   // 수업 준비 레벨 설정
   const handleSetPreparationLevel = (level: PreparationLevel) => {
     dispatch({ type: 'SET_PREPARATION_LEVEL', payload: level });
@@ -195,6 +235,7 @@ export function GameScreen() {
     { id: 'prep' as TabType, label: '수업준비', icon: BookOpen },
     { id: 'content' as TabType, label: '콘텐츠', icon: FileText },
     { id: 'students' as TabType, label: '학생관리', icon: Users },
+    { id: 'instructor' as TabType, label: '강사관리', icon: Briefcase },
     { id: 'finance' as TabType, label: '재정', icon: DollarSign },
   ];
 
@@ -682,6 +723,127 @@ export function GameScreen() {
               </Card>
             )}
 
+            {/* 강사 관리 탭 */}
+            {activeTab === 'instructor' && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Briefcase className="w-5 h-5 text-gray-600" />
+                      <h2 className="text-lg font-bold text-gray-800">강사 관리</h2>
+                      <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded-full">
+                        {state.instructors.length}명
+                      </span>
+                    </div>
+                    <Button onClick={handleSearchInstructors} size="sm">
+                      <UserPlus className="w-4 h-4 mr-1" />
+                      강사 채용
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardBody>
+                  {state.stage === 'privateTutor' || state.stage === 'studyRoom' ? (
+                    <div className="text-center py-8 text-gray-500">
+                      <Briefcase className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+                      <p className="font-medium">강사 채용은 학원 단계부터 가능합니다</p>
+                      <p className="text-sm mt-1">스테이지를 진행하여 학원으로 성장하세요!</p>
+                    </div>
+                  ) : state.instructors.length === 0 ? (
+                    <div className="text-center py-8 text-gray-500">
+                      <UserPlus className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+                      <p className="font-medium">아직 채용한 강사가 없습니다</p>
+                      <p className="text-sm mt-1">강사를 채용하여 더 많은 학생을 관리하세요!</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* 강사 통계 */}
+                      <div className="grid grid-cols-3 gap-3 mb-4">
+                        <div className="p-3 bg-blue-50 rounded-lg text-center">
+                          <div className="text-2xl font-bold text-blue-600">{state.instructors.length}</div>
+                          <div className="text-xs text-gray-500">총 강사 수</div>
+                        </div>
+                        <div className="p-3 bg-green-50 rounded-lg text-center">
+                          <div className="text-2xl font-bold text-green-600">
+                            {state.instructors.reduce((sum, i) => sum + i.assignedStudents.length, 0)}
+                          </div>
+                          <div className="text-xs text-gray-500">담당 학생 수</div>
+                        </div>
+                        <div className="p-3 bg-orange-50 rounded-lg text-center">
+                          <div className="text-2xl font-bold text-orange-600">
+                            {formatMoney(state.instructors.reduce((sum, i) => sum + i.salary, 0))}
+                          </div>
+                          <div className="text-xs text-gray-500">월 인건비</div>
+                        </div>
+                      </div>
+
+                      {/* 강사 목록 */}
+                      <div className="space-y-3">
+                        {state.instructors.map((instructor) => (
+                          <div
+                            key={instructor.id}
+                            onClick={() => setSelectedInstructor(instructor)}
+                            className="p-4 bg-white border border-gray-200 rounded-xl hover:border-blue-300 hover:shadow-md transition-all cursor-pointer"
+                          >
+                            <div className="flex items-start justify-between mb-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <GraduationCap className="w-5 h-5 text-blue-500" />
+                                  <span className="font-bold text-gray-800">{instructor.name}</span>
+                                  <span className="text-xs text-gray-400">경력 {instructor.experience}년</span>
+                                </div>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {instructor.subjects.map((subj) => (
+                                    <span
+                                      key={subj}
+                                      className="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded"
+                                    >
+                                      {SUBJECTS[subj].emoji} {SUBJECTS[subj].name}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-sm font-medium text-gray-600">
+                                  월급: {formatMoney(instructor.salary)}
+                                </div>
+                                <div className="text-xs text-gray-400">
+                                  담당: {instructor.assignedStudents.length}/{instructor.studentCapacity}명
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="text-gray-500">교수 역량</span>
+                                  <span className="font-medium">{instructor.teachingSkill}%</span>
+                                </div>
+                                <ProgressBar value={instructor.teachingSkill} size="sm" color="bg-blue-500" />
+                              </div>
+                              <div>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="text-gray-500">인기도</span>
+                                  <span className="font-medium">{instructor.popularity}%</span>
+                                </div>
+                                <ProgressBar value={instructor.popularity} size="sm" color="bg-pink-500" />
+                              </div>
+                              <div>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="text-gray-500">만족도</span>
+                                  <span className="font-medium">{instructor.satisfaction}%</span>
+                                </div>
+                                <ProgressBar value={instructor.satisfaction} size="sm" color="bg-green-500" />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            )}
+
             {/* 재정 탭 */}
             {activeTab === 'finance' && (
               <Card>
@@ -1108,6 +1270,184 @@ export function GameScreen() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* 강사 채용 모달 */}
+      <Modal
+        isOpen={showInstructorModal}
+        onClose={() => setShowInstructorModal(false)}
+        title="👔 강사 채용"
+        size="lg"
+      >
+        <p className="text-gray-600 text-sm mb-4">
+          채용할 강사를 선택하세요. 강사의 역량과 급여를 비교하여 결정하세요.
+        </p>
+        <div className="space-y-4">
+          {availableInstructors.map((instructor, index) => (
+            <div
+              key={index}
+              className="p-4 bg-white border-2 border-gray-200 rounded-xl hover:border-blue-300 hover:shadow-md transition-all"
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <GraduationCap className="w-5 h-5 text-blue-500" />
+                    <span className="font-bold text-gray-800">{instructor.name}</span>
+                    <span className="text-xs text-gray-400">경력 {instructor.experience}년</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {instructor.subjects.map((subj) => (
+                      <span
+                        key={subj}
+                        className="px-2 py-0.5 bg-blue-50 text-blue-600 text-xs rounded"
+                      >
+                        {SUBJECTS[subj].emoji} {SUBJECTS[subj].name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold text-orange-600">
+                    {formatMoney(instructor.salary)}/월
+                  </div>
+                  <div className="text-xs text-gray-400">
+                    담당 가능: {instructor.studentCapacity}명
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 mb-3">
+                <div className="p-2 bg-gray-50 rounded text-center">
+                  <div className="text-xs text-gray-500">교수 역량</div>
+                  <div className="font-bold text-blue-600">{instructor.teachingSkill}%</div>
+                </div>
+                <div className="p-2 bg-gray-50 rounded text-center">
+                  <div className="text-xs text-gray-500">인기도</div>
+                  <div className="font-bold text-pink-600">{instructor.popularity}%</div>
+                </div>
+                <div className="p-2 bg-gray-50 rounded text-center">
+                  <div className="text-xs text-gray-500">충성도</div>
+                  <div className="font-bold text-green-600">{instructor.loyalty}%</div>
+                </div>
+              </div>
+
+              <Button
+                onClick={() => handleHireInstructor(instructor)}
+                className="w-full"
+                disabled={state.money < instructor.salary}
+              >
+                {state.money < instructor.salary ? '자금 부족' : '채용하기'}
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex justify-between">
+          <Button variant="ghost" onClick={handleSearchInstructors}>
+            다른 후보 보기
+          </Button>
+          <Button variant="secondary" onClick={() => setShowInstructorModal(false)}>
+            닫기
+          </Button>
+        </div>
+      </Modal>
+
+      {/* 강사 상세 모달 */}
+      <Modal
+        isOpen={!!selectedInstructor}
+        onClose={() => setSelectedInstructor(null)}
+        title={selectedInstructor ? `${selectedInstructor.name} 강사 정보` : ''}
+        size="md"
+      >
+        {selectedInstructor && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 pb-4 border-b">
+              <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center">
+                <GraduationCap className="w-8 h-8 text-blue-500" />
+              </div>
+              <div>
+                <div className="font-bold text-xl">{selectedInstructor.name}</div>
+                <div className="text-gray-500">경력 {selectedInstructor.experience}년</div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-sm text-gray-500 mb-2">담당 과목</div>
+              <div className="flex flex-wrap gap-2">
+                {selectedInstructor.subjects.map((subj) => (
+                  <span
+                    key={subj}
+                    className="px-3 py-1 bg-blue-50 text-blue-600 rounded-lg"
+                  >
+                    {SUBJECTS[subj].emoji} {SUBJECTS[subj].name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">월급</div>
+                <div className="font-bold text-lg">{formatMoney(selectedInstructor.salary)}</div>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-lg">
+                <div className="text-sm text-gray-500">담당 학생</div>
+                <div className="font-bold text-lg">
+                  {selectedInstructor.assignedStudents.length}/{selectedInstructor.studentCapacity}명
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">교수 역량</span>
+                  <span className="font-medium">{selectedInstructor.teachingSkill}%</span>
+                </div>
+                <ProgressBar value={selectedInstructor.teachingSkill} color="bg-blue-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">인기도</span>
+                  <span className="font-medium">{selectedInstructor.popularity}%</span>
+                </div>
+                <ProgressBar value={selectedInstructor.popularity} color="bg-pink-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">만족도</span>
+                  <span className="font-medium">{selectedInstructor.satisfaction}%</span>
+                </div>
+                <ProgressBar value={selectedInstructor.satisfaction} color="bg-green-500" />
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-gray-600">충성도</span>
+                  <span className="font-medium">{selectedInstructor.loyalty}%</span>
+                </div>
+                <ProgressBar value={selectedInstructor.loyalty} color="bg-purple-500" />
+              </div>
+            </div>
+
+            <div className="flex gap-2 mt-4">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => handleFireInstructor(selectedInstructor)}
+                className="flex-1"
+              >
+                해고하기
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelectedInstructor(null)}
+                className="flex-1"
+              >
+                닫기
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
